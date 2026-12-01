@@ -12,8 +12,9 @@ def test_snap_config(tmpdir):
     assert conf.userpath == tmpdir
     with pytest.raises(TypeError):
         conf.userpath = tmpdir
-    with pytest.raises(KeyError):
-        conf['foobar'] = str(tmpdir)
+    # unknown keys are accepted and persisted to the user config (snap.conf)
+    conf['foobar'] = str(tmpdir)
+    assert conf['foobar'] == str(tmpdir)
     ###########################################################################
     # check that the type is preserved when setting values
     conf['snap.jai.tileCacheSize'] = 2048
