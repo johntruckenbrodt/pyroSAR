@@ -553,12 +553,61 @@ def test_info_from_filenames_multiple_files():
                 ['/tmp/AW3D30/N51E011_DSM.tif', '/tmp/AW3D30/N51E011_MSK.tif'],
                 'multiple products found',
         ),
+        ([], 'empty file list'),
     ],
 )
 def test_info_from_filenames_errors(filenames, match):
     with DEMHandler() as handler:
         with pytest.raises(ValueError, match=match):
             handler.info_from_filenames(filenames)
+
+
+def test_dem_create_empty_src(tmp_path):
+    # AOI completely over ocean: dem_autoload returns an empty list
+    # and the output is filled with the ocean fill value of the DEM type
+    out = tmp_path / 'ocean.tif'
+    extent = {'xmin': -30, 'xmax': -29.98, 'ymin': 40, 'ymax': 40.02}
+    with bbox(coordinates=extent, crs=4326) as box:
+        dem_create(
+            vectorobject=box,
+            src=[],
+            dst=str(out),
+            t_srs=4326,
+            tr=(0.01, 0.01),
+            geoid_convert=False,
+            dem_type='Copernicus 30m Global DEM',
+        )
+    with Raster(str(out)) as ras:
+        array = ras.array()
+    assert array.size > 0
+    assert np.all(array == 0)
+
+
+@pytest.mark.parametrize(
+    'kwargs, error, match',
+    [
+        ({'tr': (0.01, 0.01)}, ValueError, 'cannot determine the DEM type'),
+        ({'tr': (0.01, 0.01), 'dem_type': 'foobar'}, RuntimeError, 'unknown DEM type'),
+        (
+                {'tr': (0.01, 0.01), 'dem_type': 'Copernicus 30m Global DEM', 'product': 'foobar'},
+                RuntimeError, 'unknown product',
+        ),
+        ({'dem_type': 'Copernicus 30m Global DEM'}, ValueError, "'tr' must be provided"),
+    ],
+)
+def test_dem_create_empty_src_errors(tmp_path, kwargs, error, match):
+    extent = {'xmin': -30, 'xmax': -29.98, 'ymin': 40, 'ymax': 40.02}
+    with bbox(coordinates=extent, crs=4326) as box:
+        with pytest.raises(error, match=match):
+            dem_create(vectorobject=box, src=[], dst=str(tmp_path / 'out.tif'),
+                       t_srs=4326, geoid_convert=False, **kwargs)
+
+
+def test_dem_create_empty_src_no_extent(tmp_path):
+    with pytest.raises(ValueError, match='cannot determine the output extent'):
+        dem_create(src=[], dst=str(tmp_path / 'out.tif'), t_srs=4326,
+                   tr=(0.01, 0.01), geoid_convert=False,
+                   dem_type='Copernicus 30m Global DEM')
 
 
 # -----------------------------------------------------------------------------

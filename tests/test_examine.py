@@ -49,3 +49,48 @@ def test_snap_config(tmpdir):
     
     conf = SnapProperties(path=os.path.dirname(conf_snap.etc))
     assert conf['snap.userdir'] == str(tmpdir / '.snap')
+
+
+def test_snap_properties_defaults(tmp_path, monkeypatch):
+    # without a SNAP installation, the default files delivered
+    # with pyroSAR define the valid keys
+    home = tmp_path / 'home'
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.setenv('USERPROFILE', str(home))
+    no_snap = tmp_path / 'no-snap'
+    no_snap.mkdir()
+    user_etc = home / '.snap' / 'etc'
+    
+    conf = SnapProperties(path=str(no_snap))
+    for key in ['snap.userdir', 'snap.jai.tileCacheSize',
+                'AuxDataPath', 'default_options']:
+        assert key in conf.keys()
+    # unknown keys are still rejected
+    with pytest.raises(KeyError):
+        conf['foobar'] = 'x'
+    # the bundled snap.conf must not be written to the user directory
+    assert not (user_etc / 'snap.conf').exists()
+    
+    conf['snap.jai.tileCacheSize'] = 2048
+    assert 'snap.jai.tileCacheSize = 2048' in (user_etc / 'snap.properties').read_text()
+    assert SnapProperties(path=str(no_snap))['snap.jai.tileCacheSize'] == 2048
+
+
+def test_snap_properties_installed(tmp_path, monkeypatch):
+    # the files of a SNAP installation take priority over the bundled defaults
+    home = tmp_path / 'home'
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.setenv('USERPROFILE', str(home))
+    install = tmp_path / 'esa-snap'
+    (install / 'etc').mkdir(parents=True)
+    (install / 'etc' / 'snap.properties').write_text('snap.jai.defaultTileSize=256\n')
+    (install / 'etc' / 'snap.auxdata.properties').write_text('#AuxDataPath = /default\n')
+    (install / 'etc' / 'snap.conf').write_text(
+        'default_options="--branding snap -J-Xverify:none -J-Xms256M"\n')
+    
+    conf = SnapProperties(path=str(install))
+    assert conf['snap.jai.defaultTileSize'] == 256
+    # the deprecated JVM option is removed and the result written to the user config
+    assert conf['default_options'] == ['--branding', 'snap', '-J-Xms256M']
+    user_conf = home / '.snap' / 'etc' / 'snap.conf'
+    assert '-J-Xverify:none' not in user_conf.read_text()
