@@ -3,6 +3,22 @@ import pytest
 from pyroSAR.examine import ExamineSnap, SnapProperties
 
 
+def test_snap_identify_incomplete_etc(tmp_path, monkeypatch):
+    # a 'snap' executable whose 'etc' directory does not contain
+    # the SNAP configuration files must not be identified as SNAP
+    root = tmp_path / 'not-snap'
+    (root / 'bin').mkdir(parents=True)
+    (root / 'etc').mkdir()
+    for name in ['snap', 'gpt']:
+        exe = root / 'bin' / name
+        exe.write_text('#!/bin/sh\n')
+        exe.chmod(0o755)
+    monkeypatch.setenv('PATH', str(root / 'bin'))
+    snap = ExamineSnap.__new__(ExamineSnap)
+    snap._ExamineSnap__identify_snap()
+    assert 'path' not in snap.__dict__
+
+
 def test_snap_config(tmpdir):
     conf_snap = ExamineSnap()
     conf = SnapProperties(path=os.path.dirname(conf_snap.etc))
