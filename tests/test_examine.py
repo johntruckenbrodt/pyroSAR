@@ -49,3 +49,26 @@ def test_snap_config(tmpdir):
     
     conf = SnapProperties(path=os.path.dirname(conf_snap.etc))
     assert conf['snap.userdir'] == str(tmpdir / '.snap')
+
+
+def test_snap_properties_user_auxdata(tmp_path, monkeypatch):
+    # a key defined in the user's snap.auxdata.properties must be
+    # written back to that file and not to snap.properties
+    home = tmp_path / 'home'
+    monkeypatch.setenv('HOME', str(home))
+    monkeypatch.setenv('USERPROFILE', str(home))
+    install = tmp_path / 'esa-snap'
+    (install / 'etc').mkdir(parents=True)
+    (install / 'etc' / 'snap.properties').write_text('#snap.userdir=\n')
+    (install / 'etc' / 'snap.auxdata.properties').write_text('#AuxDataPath = /default\n')
+    (install / 'etc' / 'snap.conf').write_text('default_userdir="${HOME}/.snap/system"\n')
+    user_etc = home / '.snap' / 'etc'
+    user_etc.mkdir(parents=True)
+    (user_etc / 'snap.auxdata.properties').write_text('AuxDataPath = /old\n')
+    
+    conf = SnapProperties(path=str(install))
+    assert conf['AuxDataPath'] == '/old'
+    conf['AuxDataPath'] = '/new'
+    assert not (user_etc / 'snap.properties').exists()
+    assert 'AuxDataPath = /new' in (user_etc / 'snap.auxdata.properties').read_text()
+    assert SnapProperties(path=str(install))['AuxDataPath'] == '/new'

@@ -544,17 +544,6 @@ class SnapProperties(object):
                 opts = self.conf['default_options'].copy()
                 opts.remove('-J-Xverify:none')
                 self['default_options'] = opts
-        
-        # some properties need to be read from the default user path to
-        # be visible to SNAP
-        pairs = [(self.userpath_properties, self.properties_path),
-                 (self.userpath_auxdata_properties, self.auxdata_properties_path)]
-        for default, defined in pairs:
-            if default != defined:
-                conf = self._to_dict(default)
-                if len(conf.keys()) > 0:
-                    log.debug(f"updating keys {list(conf.keys())} from {default}")
-                    self.properties.update(conf)
     
     def __getitem__(
             self,
