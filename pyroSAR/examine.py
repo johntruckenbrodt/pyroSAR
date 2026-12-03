@@ -518,20 +518,20 @@ class SnapProperties(object):
         self.pattern_key_replace = r'#?{}[ ]*=[ ]*(?P<value>.*)'
         
         self.properties_path = os.path.join(path, 'etc', 'snap.properties')
-        log.debug(f"reading {self.properties_path}")
-        self.properties = self._to_dict(self.properties_path)
-        self.properties.update(self._to_dict(self.userpath_properties))
+        self.properties = self._read_properties(
+            path=self.properties_path,
+            userpath=self.userpath_properties)
         
         self.auxdata_properties_path = os.path.join(path, 'etc', 'snap.auxdata.properties')
-        log.debug(f"reading {self.auxdata_properties_path}")
-        self.auxdata_properties = self._to_dict(self.auxdata_properties_path)
-        self.auxdata_properties.update(self._to_dict(self.userpath_auxdata_properties))
+        self.auxdata_properties = self._read_properties(
+            path=self.auxdata_properties_path,
+            userpath=self.userpath_auxdata_properties)
         
         self.conf_path = os.path.join(path, 'etc', 'snap.conf')
-        log.debug(f"reading {self.conf_path}")
-        str_split = {'default_options': ' '}
-        self.conf = self._to_dict(path=self.conf_path, str_split=str_split)
-        self.conf.update(self._to_dict(self.userpath_conf, str_split=str_split))
+        self.conf = self._read_properties(
+            path=self.conf_path,
+            userpath=self.userpath_conf,
+            str_split={'default_options': ' '})
         
         self._dicts = [self.properties, self.auxdata_properties, self.conf]
         
@@ -539,7 +539,11 @@ class SnapProperties(object):
         # "RuntimeError: OpenJDK 64-Bit Server VM warning: Options
         # -Xverify:none and -noverify were deprecated in JDK 13 and will
         # likely be removed in a future release."
-        if 'default_options' in self.conf:
+        # Only relevant if SNAP is actually installed; otherwise the
+        # bundled default snap.conf must not be written to the user directory.
+        snap_installed = os.path.isfile(self.conf_path) and \
+            self.conf_path != self.userpath_conf
+        if snap_installed and 'default_options' in self.conf:
             if '-J-Xverify:none' in self.conf['default_options']:
                 opts = self.conf['default_options'].copy()
                 opts.remove('-J-Xverify:none')
@@ -612,6 +616,42 @@ class SnapProperties(object):
         log.debug(f"writing key '{key}' to '{path}'")
         with open(path, 'w') as f:
             f.write(content)
+    
+    def _read_properties(
+            self,
+            path: str,
+            userpath: str,
+            str_split: dict[str, str] | None = None
+    ) -> dict[str, int | float | str | None | list[str]]:
+        """
+        Read the properties of one SNAP configuration file.
+        The defaults are read from the SNAP installation if it exists.
+        Otherwise, the default file delivered with pyroSAR (`pyroSAR/snap/data`)
+        is used so that all valid keys are known even if SNAP is not installed.
+        The configuration in the user directory is read on top and takes priority.
+        
+        Parameters
+        ----------
+        path:
+            the path of the file in the SNAP installation directory
+        userpath:
+            the path of the file in the user directory
+        str_split:
+            see :meth:`_to_dict`
+        
+        Returns
+        -------
+            the dictionary with the properties
+        """
+        if os.path.isfile(path) and path != userpath:
+            default = path
+        else:
+            dir_data = importlib.resources.files('pyroSAR') / 'snap' / 'data'
+            default = str(dir_data / os.path.basename(path))
+        log.debug(f"reading {default}")
+        out = self._to_dict(path=default, str_split=str_split)
+        out.update(self._to_dict(path=userpath, str_split=str_split))
+        return out
     
     def _to_dict(
             self,
