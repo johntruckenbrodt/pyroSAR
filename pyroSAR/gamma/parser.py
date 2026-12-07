@@ -701,6 +701,7 @@ def parse_module(directory: str, outfile: str) -> None:
             if basename not in excludes:
                 try:
                     fun = parse_command(cmd)
+                    compile(fun, cmd, 'exec')
                 except DeprecationWarning:
                     continue
                 except Exception as e:
