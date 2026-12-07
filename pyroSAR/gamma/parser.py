@@ -43,6 +43,13 @@ def parse_command(command: str, indent: str = '    ') -> str:
         the full Python function text
 
     """
+    
+    def _normalize_parameter(name: str) -> str:
+        # replace invalid parameter names
+        if name == 'def':
+            return 'def_rate'
+        return name.replace('-', '_')
+    
     # run the command without passing arguments to just catch its usage description
     command = which(command)
     if command is None:
@@ -394,12 +401,6 @@ def parse_command(command: str, indent: str = '    ') -> str:
         arg_req = replace(arg_req, replacements[command_base])
         arg_opt = replace(arg_opt, replacements[command_base])
     ###########################################
-    # check if there are any double parameters
-    
-    double = [k for k, v in Counter(arg_req + arg_opt).items() if v > 1]
-    if len(double) > 0:
-        raise RuntimeError('double parameter{0}: {1}'.format('s' if len(double) > 1 else '', ', '.join(double)))
-    ###########################################
     # add a parameter inlist for commands which take interactive input via stdin
     # the list of commands, which are interactive is hard to assess and thus likely a source of future errors
     
@@ -408,15 +409,19 @@ def parse_command(command: str, indent: str = '    ') -> str:
     if command_base in inlist:
         arg_req.append('inlist')
     
+    required_parameters = [_normalize_parameter(name) for name in arg_req]
+    optional_parameters = [_normalize_parameter(name) for name in arg_opt]
+    
+    # check if there are any double parameters
+    double = [k for k, v in Counter(required_parameters + optional_parameters).items() if v > 1]
+    if len(double) > 0:
+        raise RuntimeError('double parameter{0}: {1}'.format('s' if len(double) > 1 else '', ', '.join(double)))
+    
     ######################################################################################
     # create the function argument string for the Python function
     
     # optional arguments are parametrized with '-' as default value, e.g., arg_opt='-'
-    argstr_function = ', '.join(arg_req + [x + "='-'" for x in arg_opt])
-    # a '-' in the parameter name is replaced with '_'
-    argstr_function = re.sub(r'([^\'])-([^\'])', r'\1_\2', argstr_function)
-    # replace unsupported 'def' parameter name with 'drm'
-    argstr_function = argstr_function.replace(', def=', ', drm=')
+    argstr_function = ', '.join(required_parameters + [f"{name}='-'" for name in optional_parameters])
     
     # some commands have different defaults than '-'
     replacements_defaults = {'S1_import_SLC_from_zipfiles': {'OPOD_dir': '.'}}
@@ -460,29 +465,24 @@ def parse_command(command: str, indent: str = '    ') -> str:
     ######################################################################################
     # create the process call argument string
     
-    # a '-' in the parameter name is replaced with '_'
-    # e.g. 'arg1, arg2, arg3'
-    # if a parameter is named 'def' (not allowed in Python) it is renamed to 'drm'
-    
     # inlist is not a proc arg but a parameter passed to function process
     proc_args = arg_req + arg_opt
     if command_base in inlist:
         proc_args.remove('inlist')
-    proc_args_tmp = list(proc_args)
+    proc_args_tmp = [_normalize_parameter(name) for name in proc_args]
     # insert the length of a list argument as a proc arg
     if command_base in replacements.keys() and command_base != 'rascc_mask_thinning':
         key = replacements[command_base][0][1]
         if isinstance(key, list):
             key = key[0]
+        key = _normalize_parameter(key)
         proc_args_tmp.insert(proc_args_tmp.index(key), f'len({key})')
     
     if command_base == 'validate':
         index = proc_args_tmp.index('classes_inv')
         proc_args_tmp.insert(index, 'len(classes_inv)')
     
-    argstr_process = ', '.join(proc_args_tmp) \
-        .replace('-', '_') \
-        .replace(', def,', ', drm,')
+    argstr_process = ', '.join(proc_args_tmp)
     
     # create the process argument list string
     cmd_str = "cmd = ['{command}', {args_cmd}]".format(command=command, args_cmd=argstr_process)
@@ -569,10 +569,7 @@ def parse_command(command: str, indent: str = '    ') -> str:
     doc_items = [x for x in doc_items if x[0] in arg_req + arg_opt]
     
     # replace parameter names which are not possible in Python syntax, i.e. containing '-' or named 'def'
-    for i, item in enumerate(doc_items):
-        par = item[0].replace('-', '_').replace(', def,', ', drm,')
-        description = item[1]
-        doc_items[i] = (par, description)
+    doc_items = [(_normalize_parameter(name), description) for name, description in doc_items]
     
     if command_base in ['par_CS_geo', 'par_KS_geo']:
         doc_items.append(('MLI_par', '(output) ISP SLC/MLI parameter file (example: yyyymmdd.mli.par)'))
@@ -580,8 +577,8 @@ def parse_command(command: str, indent: str = '    ') -> str:
         doc_items.append(('GEO', '(output) Geocoded image data file (example: yyyymmdd.geo)'))
     
     # check if all parameters are documented:
-    proc_args = [x.replace('-', '_').replace(', def,', ', drm,') for x in arg_req + arg_opt]
-    mismatch = [x for x in proc_args if x not in [y[0] for y in doc_items]]
+    documented_parameters = {name for name, _ in doc_items}
+    mismatch = [name for name in required_parameters + optional_parameters if name not in documented_parameters]
     if len(mismatch) > 0:
         raise RuntimeError('parameters missing in docsring: {}'.format(', '.join(mismatch)))
     ###########################################
