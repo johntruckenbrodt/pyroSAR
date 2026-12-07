@@ -82,17 +82,3 @@ Parser API Documentation
     :members:
     :undoc-members:
     :show-inheritance:
-
-API Demo
-********
-
-This is a demonstration of an output script as generated automatically by function
-:func:`~pyroSAR.gamma.parser.parse_module` for the GAMMA module `ISP`.
-Within each function, the command name and all parameters are passed to function
-:func:`~pyroSAR.gamma.auxil.process`, which converts all input to :py:obj:`str` and then calls the command via the
-:mod:`subprocess` module.
-
-.. automodule:: pyroSAR.gamma.parser_demo
-    :members:
-    :undoc-members:
-    :show-inheritance:
