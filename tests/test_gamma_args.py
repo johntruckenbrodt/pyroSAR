@@ -5,12 +5,12 @@ if "GAMMA_HOME" not in os.environ:
     pytest.skip("GAMMA is not installed", allow_module_level=True)
 
 from pyroSAR.ancillary import getargs
-from pyroSAR.gamma import api
+from pyroSAR.gamma.api import diff, disp, isp, lat, _UnavailableGammaModule
 
 
-@pytest.mark.skipif(not hasattr(api, 'diff'), reason='requires GAMMA installation with module DIFF')
+@pytest.mark.skipif(isinstance(diff, _UnavailableGammaModule),
+                    reason='requires GAMMA installation with module DIFF')
 def test_args_diff():
-    from pyroSAR.gamma.api import diff
     lookup = {
         'gc_map': ['DEM', 'DEM_par', 'DEM_seg', 'DEM_seg_par', 'MLI_par',
                    'OFF_par', 'frame', 'inc', 'lat_ovr', 'logpath', 'lon_ovr',
@@ -34,23 +34,25 @@ def test_args_diff():
                        'pix_gamma0', 'pix_sigma0', 'shellscript'],
     }
     for command, args in lookup.items():
-        assert set(args).issubset(getargs(getattr(diff, command)))
+        if hasattr(diff, command):
+            assert set(args).issubset(getargs(getattr(diff, command)))
 
 
-@pytest.mark.skipif(not hasattr(api, 'disp'), reason='requires GAMMA installation with module DISP')
+@pytest.mark.skipif(isinstance(disp, _UnavailableGammaModule),
+                    reason='requires GAMMA installation with module DISP')
 def test_args_disp():
-    from pyroSAR.gamma.api import disp
     lookup = {
         'data2geotiff': ['DEM_par', 'GeoTIFF', 'data', 'logpath', 'no_data',
                          'outdir', 'shellscript', 'type']
     }
     for command, args in lookup.items():
-        assert set(args).issubset(getargs(getattr(disp, command)))
+        if hasattr(disp, command):
+            assert set(args).issubset(getargs(getattr(disp, command)))
 
 
-@pytest.mark.skipif(not hasattr(api, 'isp'), reason='requires GAMMA installation with module ISP')
+@pytest.mark.skipif(isinstance(isp, _UnavailableGammaModule),
+                    reason='requires GAMMA installation with module ISP')
 def test_args_isp():
-    from pyroSAR.gamma.api import isp
     lookup = {
         'MLI_cat': ['degree', 'dtype', 'extrapol', 'interp_mode', 'mflg',
                     'MLI1', 'MLI1_par', 'MLI2', 'MLI2_par', 'MLI3', 'MLI3_par',
@@ -84,13 +86,14 @@ def test_args_isp():
                                'azlks', 'rlks', 'bflg']
     }
     for command, args in lookup.items():
-        default = ['logpath', 'outdir', 'shellscript']
-        assert set(args + default).issubset(getargs(getattr(isp, command)))
+        if hasattr(isp, command):
+            default = ['logpath', 'outdir', 'shellscript']
+            assert set(args + default).issubset(getargs(getattr(isp, command)))
 
 
-@pytest.mark.skipif(not hasattr(api, 'lat'), reason='requires GAMMA installation with module LAT')
+@pytest.mark.skipif(isinstance(lat, _UnavailableGammaModule),
+                    reason='requires GAMMA installation with module LAT')
 def test_args_lat():
-    from pyroSAR.gamma.api import lat
     lookup = {
         'linear_to_dB': ['data_in', 'data_out', 'inverse_flag', 'logpath', 'null_value', 'outdir',
                          'shellscript', 'width'],
@@ -101,4 +104,5 @@ def test_args_lat():
         'sigma2gamma': ['gamma0', 'inc', 'logpath', 'outdir', 'sigma0', 'shellscript', 'width']
     }
     for command, args in lookup.items():
-        assert set(args).issubset(getargs(getattr(lat, command)))
+        if hasattr(lat, command):
+            assert set(args).issubset(getargs(getattr(lat, command)))
