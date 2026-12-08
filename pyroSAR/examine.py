@@ -159,10 +159,10 @@ class ExamineSnap(object):
             config_files = os.listdir(etc)
             expected = ['snap.auxdata.properties', 'snap.clusters',
                         'snap.conf', 'snap.properties']
-            for name in expected:
-                if name not in config_files:
-                    log.debug(f"could not find the '{name}' file")
-                    continue
+            missing = [x for x in expected if x not in config_files]
+            if len(missing) > 0:
+                log.debug(f"could not find the file(s) {missing}")
+                continue
             
             # identify the gpt executable
             gpt_candidates = finder(os.path.dirname(path), ['gpt', 'gpt.exe'])
@@ -534,17 +534,6 @@ class SnapProperties(object):
                 opts = self.conf['default_options'].copy()
                 opts.remove('-J-Xverify:none')
                 self['default_options'] = opts
-        
-        # some properties need to be read from the default user path to
-        # be visible to SNAP
-        pairs = [(self.userpath_properties, self.properties_path),
-                 (self.userpath_auxdata_properties, self.auxdata_properties_path)]
-        for default, defined in pairs:
-            if default != defined:
-                conf = self._to_dict(default)
-                if len(conf.keys()) > 0:
-                    log.debug(f"updating keys {list(conf.keys())} from {default}")
-                    self.properties.update(conf)
     
     def __getitem__(
             self,
@@ -690,6 +679,15 @@ class SnapProperties(object):
     
     @property
     def userpath_properties(self):
+        # Always use the default SNAP user directory for snap.properties,
+        # even if snap.userdir points to a different directory.
+        # During initialization, SNAP reads snap.properties from the default
+        # user directory unless a custom directory has already been specified
+        # via JVM arguments or the installation configuration.
+        # If snap.userdir is defined in this file, SNAP changes its user
+        # directory but does not reload snap.properties from the new location.
+        # Writing properties to the custom directory could therefore make
+        # them invisible to SNAP during subsequent initializations.
         return os.path.join(os.path.expanduser('~'), '.snap',
                             'etc', 'snap.properties')
     
