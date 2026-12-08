@@ -89,10 +89,11 @@ jobs:
           generate-run-shell: false
           post-cleanup: 'all'
 
-      - uses: nyurik/action-setup-postgis@v2.2
+      - uses: nyurik/action-setup-postgis@v2.4
         with:
           cached-dir: C:\downloads
           postgres-version: 17
+          postgis_version: '3.7.0'
 
       # ---------------- SNAP cache ----------------
       - name: Cache SNAP zip
