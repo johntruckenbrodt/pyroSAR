@@ -689,6 +689,15 @@ class SnapProperties(object):
     
     @property
     def userpath_properties(self):
+        # Always use the default SNAP user directory for snap.properties,
+        # even if snap.userdir points to a different directory.
+        # During initialization, SNAP reads snap.properties from the default
+        # user directory unless a custom directory has already been specified
+        # via JVM arguments or the installation configuration.
+        # If snap.userdir is defined in this file, SNAP changes its user
+        # directory but does not reload snap.properties from the new location.
+        # Writing properties to the custom directory could therefore make
+        # them invisible to SNAP during subsequent initializations.
         return os.path.join(os.path.expanduser('~'), '.snap',
                             'etc', 'snap.properties')
     
