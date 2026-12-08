@@ -159,10 +159,10 @@ class ExamineSnap(object):
             config_files = os.listdir(etc)
             expected = ['snap.auxdata.properties', 'snap.clusters',
                         'snap.conf', 'snap.properties']
-            for name in expected:
-                if name not in config_files:
-                    log.debug(f"could not find the '{name}' file")
-                    continue
+            missing = [x for x in expected if x not in config_files]
+            if len(missing) > 0:
+                log.debug(f"could not find the file(s) {missing}")
+                continue
             
             # identify the gpt executable
             gpt_candidates = finder(os.path.dirname(path), ['gpt', 'gpt.exe'])
