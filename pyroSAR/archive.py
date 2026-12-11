@@ -22,7 +22,7 @@ import platform
 import logging
 import csv
 import inspect
-from datetime import datetime
+from datetime import datetime, timezone
 
 import progressbar as pb
 
@@ -53,6 +53,27 @@ from geoalchemy2.elements import WKTElement
 log = logging.getLogger(__name__)
 
 gdal.UseExceptions()
+
+
+def _normalize_temporal_bound(value: str | datetime | None, name: str) -> str | None:
+    """Convert a temporal search bound to the archive's UTC timestamp format."""
+    if value is None:
+        return None
+
+    try:
+        if isinstance(value, str):
+            if re.fullmatch(r'[0-9]{8}T[0-9]{6}', value):
+                value = datetime.strptime(value, '%Y%m%dT%H%M%S')
+            else:
+                value = datetime.fromisoformat(value)
+        if value.utcoffset() is not None:
+            value = value.astimezone(timezone.utc)
+    except (ValueError, OverflowError):
+        log.warning('argument %s is ignored, expected a datetime or a timestamp '
+                    'in YYYYmmddTHHMMSS or ISO 8601 format', name)
+        return None
+
+    return f'{value.year:04d}{value:%m%dT%H%M%S}'
 
 
 @runtime_checkable
@@ -113,9 +134,15 @@ class SceneArchive(Protocol):
         acquisition_mode:
             One acquisition mode or a list of acquisition modes.
         mindate:
-            Minimum acquisition date/time.
+            Lower acquisition time bound. Accepts a ``YYYYmmddTHHMMSS`` string,
+            an ISO 8601 timestamp string, or a ``datetime`` object. Timezone-naive
+            values are interpreted as UTC. Offsets and the ``Z`` suffix are
+            respected and values are normalized to UTC. The default ``None``
+            leaves the lower bound open.
         maxdate:
-            Maximum acquisition date/time.
+            Upper acquisition time bound. Accepts the same formats and UTC
+            interpretation as ``mindate``. The default ``None`` leaves the
+            upper bound open.
         vectorobject:
             Spatial search geometry.
         date_strict:
@@ -1069,9 +1096,15 @@ class Archive(SceneArchive):
         acquisition_mode:
             the sensor's acquisition mode(s)
         mindate:
-            the minimum acquisition date; strings must be in format YYYYmmddTHHMMSS; default: None
+            Lower acquisition time bound. Accepts a ``YYYYmmddTHHMMSS`` string,
+            an ISO 8601 timestamp string, or a ``datetime`` object. Timezone-naive
+            values are interpreted as UTC. Offsets and the ``Z`` suffix are
+            respected and values are normalized to UTC. The default ``None``
+            leaves the lower bound open.
         maxdate:
-            the maximum acquisition date; strings must be in format YYYYmmddTHHMMSS; default: None
+            Upper acquisition time bound. Accepts the same formats and UTC
+            interpretation as ``mindate``. The default ``None`` leaves the
+            upper bound open.
         vectorobject:
             a geometry with which the scenes need to overlap. The object may only contain one feature.
         date_strict:
@@ -1182,29 +1215,21 @@ class Archive(SceneArchive):
         if acquisition_mode:
             arg_format.append(convert_general('acquisition_mode', acquisition_mode))
         
-        if mindate:
-            if isinstance(mindate, datetime):
-                mindate = mindate.strftime('%Y%m%dT%H%M%S')
-            if re.search('[0-9]{8}T[0-9]{6}', mindate):
-                if date_strict:
-                    arg_format.append('start>=?')
-                else:
-                    arg_format.append('stop>=?')
-                vals.append(mindate)
+        mindate = _normalize_temporal_bound(mindate, 'mindate')
+        if mindate is not None:
+            if date_strict:
+                arg_format.append('start>=?')
             else:
-                log.info('WARNING: argument mindate is ignored, must be in format YYYYmmddTHHMMSS')
-        
-        if maxdate:
-            if isinstance(maxdate, datetime):
-                maxdate = maxdate.strftime('%Y%m%dT%H%M%S')
-            if re.search('[0-9]{8}T[0-9]{6}', maxdate):
-                if date_strict:
-                    arg_format.append('stop<=?')
-                else:
-                    arg_format.append('start<=?')
-                vals.append(maxdate)
+                arg_format.append('stop>=?')
+            vals.append(mindate)
+
+        maxdate = _normalize_temporal_bound(maxdate, 'maxdate')
+        if maxdate is not None:
+            if date_strict:
+                arg_format.append('stop<=?')
             else:
-                log.info('WARNING: argument maxdate is ignored, must be in format YYYYmmddTHHMMSS')
+                arg_format.append('start<=?')
+            vals.append(maxdate)
         
         if polarizations:
             for pol in polarizations:

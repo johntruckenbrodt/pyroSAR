@@ -7,6 +7,7 @@ from uuid import uuid4
 import subprocess as sp
 from pathlib import Path
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 
 from geoalchemy2 import Geometry
 from shapely import wkt
@@ -185,6 +186,44 @@ def test_select(archive, kwargs):
     
     assert len(out) == 1
     assert isinstance(out[0], str)
+
+
+TEMPORAL_BOUND_FORMATS = [
+    pytest.param(lambda dt: dt.strftime('%Y%m%dT%H%M%S'), id='compact'),
+    pytest.param(lambda dt: dt.replace(tzinfo=None), id='naive-datetime'),
+    pytest.param(lambda dt: dt, id='utc-datetime'),
+    pytest.param(lambda dt: dt.astimezone(timezone(timedelta(hours=9))),
+                 id='offset-datetime'),
+    pytest.param(lambda dt: dt.replace(tzinfo=None).isoformat(), id='iso-naive'),
+    pytest.param(lambda dt: dt.astimezone(timezone(timedelta(hours=-5))).isoformat(),
+                 id='iso-offset'),
+    pytest.param(lambda dt: dt.isoformat().replace('+00:00', 'Z'), id='iso-z'),
+]
+
+
+@pytest.mark.parametrize('format_bound', TEMPORAL_BOUND_FORMATS)
+def test_select_temporal_utc_conversion(archive, testdata, format_bound):
+    start = format_bound(datetime(2015, 2, 22, 17, 7, 50, tzinfo=timezone.utc))
+    stop = format_bound(datetime(2015, 2, 22, 17, 8, 15, tzinfo=timezone.utc))
+    expected = [testdata['s1']]
+
+    assert archive.select(mindate=start, maxdate=stop) == expected
+    assert archive.select(mindate=start) == expected
+    assert archive.select(maxdate=stop) == expected
+    assert archive.select(mindate=stop, date_strict=False) == expected
+    assert archive.select(maxdate=start, date_strict=False) == expected
+
+
+@pytest.mark.parametrize('format_bound', TEMPORAL_BOUND_FORMATS)
+def test_select_temporal_exclusion(archive, format_bound):
+    inside = format_bound(datetime(2015, 2, 22, 17, 8, tzinfo=timezone.utc))
+    before = format_bound(datetime(2015, 2, 22, 17, 7, 49, tzinfo=timezone.utc))
+    after = format_bound(datetime(2015, 2, 22, 17, 8, 16, tzinfo=timezone.utc))
+
+    assert archive.select(mindate=inside) == []
+    assert archive.select(maxdate=inside) == []
+    assert archive.select(mindate=after, date_strict=False) == []
+    assert archive.select(maxdate=before, date_strict=False) == []
 
 
 def test_select_vectorobject(archive, testdata):
