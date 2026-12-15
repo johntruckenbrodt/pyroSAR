@@ -21,6 +21,8 @@ import codecs
 from copy import deepcopy
 import subprocess as sp
 from datetime import datetime, timedelta
+import shutil
+import stat
 
 from pyroSAR.examine import ExamineGamma
 from spatialist.ancillary import parse_literal, run, list_intersection, dissolve
@@ -436,7 +438,7 @@ def process(
     logpath
         A directory to write logfiles to. The file will be named
         {GAMMA command}.log, e.g. gc_map.log.
-        Overrides parameter `logfile`.
+        Ignored if `logfile` is specified.
     inlist
         A list of values, which is passed as interactive inputs via `stdin`.
     void
@@ -457,7 +459,65 @@ def process(
         log = logfile
     else:
         log = os.path.join(logpath, os.path.basename(cmd[0]) + '.log') if logpath else None
-    gamma_home = ExamineGamma().home
+    
+    # examine the GAMMA installation
+    gamma = ExamineGamma()
+    gamma_home = gamma.home
+    gamma_gdal_config = gamma.gdal_config
+    
+    # create an environment containing the locations of all
+    # GAMMA submodules to be passed to the subprocess calls
+    gammaenv = os.environ.copy()
+    gammaenv['GAMMA_HOME'] = gamma_home
+    gammaenv.setdefault('PATH', os.defpath)
+    
+    returncode, out, err = run(
+        [gamma_gdal_config, '--datadir'],
+        void=False
+    )
+    gammaenv['GDAL_DATA'] = out.strip()
+    
+    for module in ['DIFF', 'DISP', 'IPTA', 'ISP', 'LAT']:
+        loc = os.path.join(gammaenv['GAMMA_HOME'], module)
+        if os.path.isdir(loc):
+            gammaenv[module + '_HOME'] = loc
+            for submodule in ['bin', 'scripts']:
+                subloc = os.path.join(loc, submodule)
+                if os.path.isdir(subloc):
+                    gammaenv['PATH'] += os.pathsep + subloc
+    
+    # determine the working directory of the subprocess
+    cwd = os.path.abspath(outdir) if outdir is not None else os.getcwd()
+
+    # resolve explicit relative executable paths against the working
+    # directory of the subprocess
+    command = cmd[0]
+    if os.path.dirname(command):
+        command = os.path.join(cwd, command)
+
+    # resolve relative PATH entries against the working directory
+    # of the subprocess
+    search_path = os.pathsep.join(
+        os.path.join(cwd, x)
+        for x in gammaenv['PATH'].split(os.pathsep)
+    )
+
+    # locate the executable using the GAMMA subprocess environment
+    executable = shutil.which(command, path=search_path)
+
+    if executable is None:
+        raise FileNotFoundError(
+            f'GAMMA executable not found: {cmd[0]}'
+        )
+
+    # reject executables with setuid or setgid permission bits
+    check_executable_permissions(executable)
+
+    # ensure that the executable whose permissions were checked
+    # is also the one passed to the subprocess
+    cmd[0] = executable
+    
+    # write the command to a shell script
     if shellscript is not None:
         if not os.path.isfile(shellscript):
             # create an empty file
@@ -485,26 +545,42 @@ def process(
             sh.seek(0, 2)  # set pointer to the end of the file
             sh.write(line + '\n\n')
     
-    # create an environment containing the locations of all GAMMA submodules to be passed to the subprocess calls
-    gammaenv = os.environ.copy()
-    gammaenv['GAMMA_HOME'] = gamma_home
-    returncode, out, err = run([ExamineGamma().gdal_config, '--datadir'], void=False)
-    gammaenv['GDAL_DATA'] = out.strip()
-    for module in ['DIFF', 'DISP', 'IPTA', 'ISP', 'LAT']:
-        loc = os.path.join(gammaenv['GAMMA_HOME'], module)
-        if os.path.isdir(loc):
-            gammaenv[module + '_HOME'] = loc
-            for submodule in ['bin', 'scripts']:
-                subloc = os.path.join(loc, submodule)
-                if os.path.isdir(subloc):
-                    gammaenv['PATH'] += os.pathsep + subloc
-    
     # execute the command
     returncode, out, err = run(cmd, outdir=outdir, logfile=log, inlist=inlist,
                                void=False, errorpass=True, env=gammaenv)
     gammaErrorHandler(returncode, out, err)
     if not void:
         return out, err
+
+def check_executable_permissions(executable: str) -> None:
+    """
+    Check whether an executable has the setuid or setgid permission bit set.
+
+    These permission bits may prevent the dynamic linker from honoring
+    the LD_LIBRARY_PATH environment variable and are therefore not
+    supported for GAMMA executables used within pyroSAR.
+
+    Parameters
+    ----------
+    executable
+        The path to the executable.
+
+    Raises
+    ------
+    PermissionError
+        If either the setuid or setgid permission bit is set.
+    """
+    mode = os.stat(executable).st_mode
+
+    if mode & (stat.S_ISUID | stat.S_ISGID):
+        raise PermissionError(
+            f'GAMMA executable has setuid/setgid permissions: {executable}. '
+            'These permissions may prevent the use of LD_LIBRARY_PATH '
+            'and are therefore not supported by pyroSAR. '
+            'Please contact the file owner or system administrator '
+            'to correct the permissions.'
+        )
+
 
 
 def slc_corners(parfile: str) -> EXT:
@@ -521,6 +597,7 @@ def slc_corners(parfile: str) -> EXT:
         an extent dictionary
     """
     out, err = process(cmd=['SLC_corners', parfile], void=False)
+    
     pts = {}
     pattern = r'-?[0-9]+\.[0-9]+'
     for line in out.split('\n'):

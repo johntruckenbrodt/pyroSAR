@@ -29,6 +29,9 @@ docs = [
     "sphinx-autodoc-typehints", "sphinx_design"
 ]
 
+[project.scripts]
+pyrosar-gamma-init = "pyroSAR.gamma.initial_parser:main"
+
 [tool.setuptools.dynamic]
 dependencies = { file = ["requirements.txt"] }
 readme = { file = ["README.md"], content-type = "text/markdown" }
