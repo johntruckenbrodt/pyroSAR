@@ -3,8 +3,11 @@ import pyroSAR
 import pytest
 import platform
 import tarfile as tf
+import zipfile as zf
 import os
+import shutil
 from datetime import datetime
+from io import BytesIO
 from spatialist import Vector
 from sqlalchemy import Table, MetaData, Column, Integer, String
 from geoalchemy2 import Geometry
@@ -151,6 +154,45 @@ def test_scene(tmp_path, testdata):
         'xmax': -62.1629744, 'xmin': -62.9005207,
         'ymax': -10.6783401, 'ymin': -11.4233051
     })
+
+
+@pytest.mark.parametrize('case', ['zip_parent', 'zip_absolute', 'tar_parent', 'tar_link'])
+def test_unpack_outside(tmp_path, testdata, case):
+    outside = tmp_path / 'outside.txt'
+    archive = tmp_path / os.path.basename(testdata['s1'])
+    shutil.copy(testdata['s1'], archive)
+    with zf.ZipFile(archive) as obj:
+        safe = obj.namelist()[0].split('/')[0]
+    if case.startswith('zip'):
+        member = {'zip_parent': '../../outside.txt',
+                  'zip_absolute': outside.as_posix()}[case]
+        with zf.ZipFile(archive, 'a') as obj:
+            obj.writestr(f'{safe}/{member}', 'content')
+    else:
+        scene = pyroSAR.identify(str(archive))
+        scene.unpack(str(tmp_path / 'source'))
+        archive = archive.with_suffix('.tar.gz')
+        with tf.open(archive, 'w:gz') as obj:
+            obj.add(scene.scene, arcname=safe)
+            member = '../../../outside.txt'
+            if case == 'tar_link':
+                link = tf.TarInfo(f'{safe}/link')
+                link.type = tf.SYMTYPE
+                link.linkname = str(tmp_path)
+                obj.addfile(link)
+                member = 'link/outside.txt'
+            info = tf.TarInfo(f'{safe}/{member}')
+            info.size = len(b'content')
+            obj.addfile(info, BytesIO(b'content'))
+    
+    scene = pyroSAR.identify(str(archive))
+    target = tmp_path / 'target'
+    with pytest.raises(RuntimeError, match='refusing to unpack'):
+        scene.unpack(str(target), exist_ok=True)
+    assert not outside.exists()
+    # an incomplete scene directory would be accepted by the next call with exist_ok=True
+    assert list(target.iterdir()) == []
+    assert scene.scene == str(archive)
 
 
 datasets = ['asar', 'ers1_esa', 'ers1_ceos', 'psr2', 's1']
