@@ -22,7 +22,7 @@ from __future__ import annotations
 
 from builtins import str
 from io import BytesIO
-from typing import Any, Literal, TypeAlias, Self
+from typing import Any, Literal, NoReturn, TypeAlias, Self
 
 import abc
 import ast
@@ -695,7 +695,8 @@ class ID(object):
     ) -> None:
         """
         general function for unpacking scene archives; to be called by implementations of ID.unpack.
-        Will reset object attributes `scene` and `file` to point to the locations of the unpacked scene
+        Will reset object attributes `scene` and `file` to point to the locations of the unpacked scene.
+        Archives with a member that would be written outside of `directory` are refused.
         
         Parameters
         ----------
@@ -719,10 +720,25 @@ class ID(object):
                     raise RuntimeError('target scene directory already exists: {}'.format(directory))
         os.makedirs(directory, exist_ok=True)
         
+        def refuse(reason: str) -> NoReturn:
+            # with exist_ok=True, a later call would mistake an incomplete directory for the unpacked scene
+            shutil.rmtree(directory)
+            raise RuntimeError(f'refusing to unpack {self.scene}: {reason}')
+        
+        def tar_filter(member: tf.TarInfo, path: str) -> tf.TarInfo:
+            try:
+                return tf.data_filter(member, path)
+            except tf.FilterError as e:
+                refuse(str(e))
+        
         if do_unpack:
             if tf.is_tarfile(self.scene):
+                # not available in Python 3.11.0 to 3.11.3, unless backported
+                if not hasattr(tf, 'data_filter'):
+                    refuse('unpacking TAR archives safely requires Python >=3.11.4')
                 log.info(f'unpacking scene to {directory}')
                 archive = tf.open(self.scene, 'r')
+                archive.extraction_filter = tar_filter
                 names = archive.getnames()
                 if offset is not None:
                     names = [x for x in names if x.startswith(offset)]
@@ -747,11 +763,14 @@ class ID(object):
                 names = archive.namelist()
                 header = os.path.commonprefix(names)
                 if header.endswith('/'):
+                    root = os.path.join(os.path.abspath(directory), '')
                     for item in sorted(names):
                         if item != header:
                             repl = item.replace(header, '', 1)
                             outname = os.path.join(directory, repl)
                             outname = outname.replace('/', os.path.sep)
+                            if not os.path.join(os.path.abspath(outname), '').startswith(root):
+                                refuse(f'{item!r} would be written outside of the scene directory')
                             if item.endswith('/'):
                                 os.makedirs(outname, exist_ok=True)
                             else:
